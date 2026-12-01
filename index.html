@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>タスクボード</title>
+
+  <!-- ========== 見た目（CSS） ========== -->
+  <style>
+    body {
+      font-family: sans-serif;
+      background: #0079bf;      /* 背景の青色 */
+      margin: 0;
+      padding: 20px;
+    }
+    h1 {
+      color: white;
+    }
+    #board {
+      display: flex;            /* リストを横に並べる */
+      gap: 16px;                /* リスト同士のすき間 */
+      align-items: flex-start;
+    }
+    .list {
+      background: #ebecf0;      /* リストの灰色の箱 */
+      border-radius: 8px;
+      width: 260px;
+      padding: 10px;
+    }
+    .list h2 {
+      font-size: 16px;
+      margin: 4px 4px 10px;
+    }
+    .card {
+      background: white;        /* カードの白い箱 */
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+    /* ステップ3で追加：カードの中で文字を左、×を右に置く */
+    .card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .delete-btn {
+      background: none;         /* ボタンの背景を消す */
+      border: none;
+      color: #888;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .delete-btn:hover {
+      color: #eb5a46;           /* マウスを乗せると赤くなる */
+    }
+    /* ステップ4で追加：ドラッグ用の見た目 */
+    .card {
+      cursor: grab;             /* マウスを乗せると「つかめる手」の形 */
+      user-select: none;        /* ドラッグ中に文字が選択されないようにする */
+      -webkit-user-select: none;
+      touch-action: none;       /* iPhone：カードを触ったときに画面がスクロールしないようにする */
+    }
+    .card.dragging {
+      opacity: 0.3;             /* つかんでいる元のカードは薄く */
+    }
+    .ghost {
+      position: fixed;          /* 画面の好きな位置に置ける */
+      pointer-events: none;     /* 分身は「下にある部品」を調べる邪魔をしない */
+      transform: rotate(3deg);  /* 少し傾けて「持ち上げた」感じに */
+      box-shadow: 0 6px 12px rgba(0,0,0,0.3);
+      z-index: 1000;            /* いちばん手前に表示 */
+      margin: 0;
+    }
+    /* ステップ2で追加：カード追加用の入力欄とボタン */
+    .add-form {
+      display: flex;            /* 入力欄とボタンを横に並べる */
+      gap: 6px;
+    }
+    .add-form input {
+      flex: 1;                  /* 入力欄を横いっぱいに広げる */
+      padding: 6px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+    .add-form button {
+      background: #5aac44;      /* 緑色のボタン */
+      color: white;
+      border: none;
+      border-radius: 4px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>タスクボード</h1>
+
+  <!-- ここにリストを表示する（中身はJavaScriptで入れる） -->
+  <div id="board"></div>
+
+  <!-- ========== 動き（JavaScript） ========== -->
+  <script>
+    // ① データ（メモ帳）
+    const data = [
+      { title: "未着手", cards: ["買い物に行く", "メールを返す"] },
+      { title: "進行中", cards: ["企画書を書く"] },
+      { title: "完了",   cards: ["部屋の掃除"] },
+    ];
+
+    // ② データを画面（ホワイトボード）に書き出す関数
+    function render() {
+      const board = document.getElementById("board");
+      board.innerHTML = "";              // いったん画面を空にする
+
+      for (const list of data) {         // リストを1つずつ取り出す
+        const listEl = document.createElement("div");
+        listEl.className = "list";
+        listEl.dataset.index = data.indexOf(list); // ステップ4で追加：何番目のリストかを覚えさせる
+
+        const titleEl = document.createElement("h2");
+        titleEl.textContent = list.title;
+        listEl.appendChild(titleEl);
+
+        // カードを1枚ずつ取り出す（ステップ3で「何番目か(i)」も使うように変更）
+        for (let i = 0; i < list.cards.length; i++) {
+          const cardEl = document.createElement("div");
+          cardEl.className = "card";
+
+          const textEl = document.createElement("span");
+          textEl.textContent = list.cards[i];
+
+          // ---- ステップ3で追加：削除ボタン「×」 ----
+          const deleteEl = document.createElement("button");
+          deleteEl.className = "delete-btn";
+          deleteEl.textContent = "×";
+          deleteEl.addEventListener("click", function () {
+            deleteCard(list, i);
+          });
+          // ---- ここまで ----
+
+          // ---- ステップ4で追加：カードを押したら「つかむ準備」をする ----
+          cardEl.addEventListener("pointerdown", function (event) {
+            if (event.target === deleteEl) return; // ×ボタンのときはつかまない
+            if (event.button !== 0) return;        // 左クリック（または指）だけ
+            drag = {
+              fromList: list,             // どのリストから
+              fromIndex: i,               // 何番目のカードを
+              cardEl: cardEl,             // 画面上のカード
+              startX: event.clientX,      // 押し始めた位置
+              startY: event.clientY,
+              ghost: null,                // 指についてくる「分身」（まだ無い）
+            };
+          });
+          // ---- ここまで ----
+
+          cardEl.appendChild(textEl);
+          cardEl.appendChild(deleteEl);
+          listEl.appendChild(cardEl);
+        }
+
+        // ---- ステップ2で追加：入力欄と「追加」ボタン ----
+        const formEl = document.createElement("div");
+        formEl.className = "add-form";
+
+        const inputEl = document.createElement("input");
+        inputEl.placeholder = "新しいカード";
+
+        const buttonEl = document.createElement("button");
+        buttonEl.textContent = "追加";
+
+        // ボタンが押されたら addCard を実行する
+        buttonEl.addEventListener("click", function () {
+          addCard(list, inputEl.value);
+        });
+
+        // 入力欄で Enter キーを押したときも追加する
+        inputEl.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" && !event.isComposing) {
+            addCard(list, inputEl.value);
+          }
+        });
+
+        formEl.appendChild(inputEl);
+        formEl.appendChild(buttonEl);
+        listEl.appendChild(formEl);
+        // ---- ここまで ----
+
+        board.appendChild(listEl);       // 完成したリストをボードに置く
+      }
+    }
+
+    // ステップ2で追加：カードを追加する関数
+    function addCard(list, text) {
+      text = text.trim();                // 前後の空白を取りのぞく
+      if (text === "") return;           // 空っぽなら何もしない
+
+      list.cards.push(text);             // ① データ（メモ帳）に追加
+      render();                          // ② 画面（ホワイトボード）を書き直す
+    }
+
+    // ステップ3で追加：カードを削除する関数
+    function deleteCard(list, index) {
+      list.cards.splice(index, 1);       // ① データから index 番目を1枚取りのぞく
+      render();                          // ② 画面を書き直す
+    }
+
+    // ===================================================
+    // ステップ4で追加：カード移動（マウスでも指でも動く）
+    // ===================================================
+
+    let drag = null;  // ドラッグ中の情報。何もつかんでいないときは null
+
+    // (A) 動かしている間：分身カードを指（マウス）の位置についてこさせる
+    document.addEventListener("pointermove", function (event) {
+      if (!drag) return;                 // 何もつかんでいなければ何もしない
+
+      if (!drag.ghost) {
+        // 少し（5px）動くまでは「ドラッグ開始」にしない（ただのクリックと区別する）
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (Math.hypot(dx, dy) < 5) return;
+
+        // 分身カードを作る
+        const rect = drag.cardEl.getBoundingClientRect();
+        drag.offsetX = drag.startX - rect.left;  // カードのどこをつかんだか
+        drag.offsetY = drag.startY - rect.top;
+        drag.ghost = drag.cardEl.cloneNode(true);
+        drag.ghost.classList.add("ghost");
+        drag.ghost.style.width = rect.width + "px";
+        document.body.appendChild(drag.ghost);
+        drag.cardEl.classList.add("dragging");   // 元のカードは薄くする
+      }
+
+      drag.ghost.style.left = (event.clientX - drag.offsetX) + "px";
+      drag.ghost.style.top  = (event.clientY - drag.offsetY) + "px";
+    });
+
+    // (B) 指（マウス）を離したとき：置いた場所へデータを移す
+    document.addEventListener("pointerup", function (event) {
+      if (!drag) return;
+
+      if (drag.ghost) {
+        drag.ghost.remove();             // 分身を消す
+        const place = findDropPlace(event.clientX, event.clientY);
+        if (place) {
+          moveCard(drag.fromList, drag.fromIndex, place.list, place.index);
+        } else {
+          render();                      // リストの外で離したら元に戻す
+        }
+      }
+      drag = null;                       // つかむのをやめる
+    });
+
+    // 電話の着信などでドラッグが中断されたとき
+    document.addEventListener("pointercancel", function () {
+      if (!drag) return;
+      if (drag.ghost) drag.ghost.remove();
+      drag = null;
+      render();
+    });
+
+    // (C) 指（マウス）の位置から「どのリストの何番目に置くか」を調べる
+    function findDropPlace(x, y) {
+      const el = document.elementFromPoint(x, y);   // その位置にある部品
+      const listEl = el && el.closest(".list");     // それを含むリストを探す
+      if (!listEl) return null;                     // リストの上ではない
+
+      const list = data[listEl.dataset.index];
+
+      // 指より上にあるカードの枚数 ＝ 置く番号
+      let index = 0;
+      for (const cardEl of listEl.querySelectorAll(".card")) {
+        const rect = cardEl.getBoundingClientRect();
+        if (y > rect.top + rect.height / 2) index++;
+      }
+      return { list: list, index: index };
+    }
+
+    // (D) カードを移動する関数（データを変えて render）
+    function moveCard(fromList, fromIndex, toList, toIndex) {
+      const text = fromList.cards[fromIndex];
+      fromList.cards.splice(fromIndex, 1);          // ① 元の場所から取りのぞく
+
+      // 同じリストの中で下に動かすときは、取りのぞいた分だけ番号がずれる
+      if (fromList === toList && fromIndex < toIndex) toIndex--;
+
+      toList.cards.splice(toIndex, 0, text);        // ② 新しい場所に差し込む
+      render();                                     // ③ 画面を書き直す
+    }
+
+    // ③ 最初に1回、画面に表示する
+    render();
+  </script>
+
+</body>
+</html>
