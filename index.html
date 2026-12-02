@@ -71,6 +71,31 @@
       z-index: 1000;            /* いちばん手前に表示 */
       margin: 0;
     }
+    /* ステップ6で追加：ボードの切り替えタブ */
+    #board-tabs {
+      display: flex;
+      flex-wrap: wrap;          /* 入りきらなければ折り返す */
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    #board-tabs button {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 14px;
+      cursor: pointer;
+      background: rgba(255,255,255,0.25);  /* 選ばれていないボードは半透明 */
+      color: white;
+    }
+    #board-tabs button.active {
+      background: white;        /* いま開いているボードは白 */
+      color: #0079bf;
+      font-weight: bold;
+    }
+    #board-tabs .delete-board-btn {
+      margin-left: auto;        /* 削除ボタンだけ右端に寄せる */
+      background: #eb5a46;
+    }
     /* ステップ2で追加：カード追加用の入力欄とボタン */
     .add-form {
       display: flex;            /* 入力欄とボタンを横に並べる */
@@ -96,46 +121,131 @@
 
   <h1>タスクボード</h1>
 
+  <!-- ステップ6で追加：ボードの切り替えタブ（中身はJavaScriptで入れる） -->
+  <div id="board-tabs"></div>
+
   <!-- ここにリストを表示する（中身はJavaScriptで入れる） -->
   <div id="board"></div>
 
   <!-- ========== 動き（JavaScript） ========== -->
   <script>
     // ① データ（メモ帳）
-    // ステップ5で変更：保存したデータがあればそれを使い、無ければ最初のサンプルを使う
-    const SAVE_KEY = "taskboard-data";   // 保存場所につける名前（ラベル）
+    // ステップ6で変更：ボードを何枚も持てる形にした
+    //   app = {
+    //     boards: [ { name: "仕事", lists: [ {title, cards}, ... ] }, ... ],
+    //     current: 0    ← いま開いているボードの番号
+    //   }
+    const SAVE_KEY = "taskboard-app";       // 保存場所の名前（ステップ6で新しくした）
+    const OLD_SAVE_KEY = "taskboard-data";  // ステップ5で使っていた古い保存場所
 
-    const defaultData = [
-      { title: "未着手", cards: ["買い物に行く", "メールを返す"] },
-      { title: "進行中", cards: ["企画書を書く"] },
-      { title: "完了",   cards: ["部屋の掃除"] },
-    ];
-
-    const data = loadData();
-
-    // ステップ5で追加：localStorage からデータを読み込む関数
-    function loadData() {
-      try {
-        const saved = localStorage.getItem(SAVE_KEY);  // 保存された文字列を取り出す
-        if (saved) return JSON.parse(saved);           // 文字列 → データに戻す
-      } catch (e) {
-        // 読み込めなかったとき（壊れていた・使えない設定など）はサンプルを使う
-      }
-      return defaultData;
+    // 新しいボードの中身（空の3リスト）を作る関数
+    function newLists() {
+      return [
+        { title: "未着手", cards: [] },
+        { title: "進行中", cards: [] },
+        { title: "完了",   cards: [] },
+      ];
     }
 
-    // ステップ5で追加：localStorage にデータを保存する関数
+    const defaultApp = {
+      boards: [
+        { name: "マイボード", lists: [
+          { title: "未着手", cards: ["買い物に行く", "メールを返す"] },
+          { title: "進行中", cards: ["企画書を書く"] },
+          { title: "完了",   cards: ["部屋の掃除"] },
+        ] },
+      ],
+      current: 0,
+    };
+
+    const app = loadData();
+    let data = app.boards[app.current].lists;  // いま開いているボードのリスト（これまでの data と同じ形）
+
+    // localStorage からデータを読み込む関数
+    function loadData() {
+      try {
+        const saved = localStorage.getItem(SAVE_KEY);
+        if (saved) return JSON.parse(saved);
+
+        // ステップ5のときの古いデータがあれば「マイボード」として引き継ぐ
+        const old = localStorage.getItem(OLD_SAVE_KEY);
+        if (old) return { boards: [{ name: "マイボード", lists: JSON.parse(old) }], current: 0 };
+      } catch (e) {
+        // 読み込めなかったときはサンプルを使う
+      }
+      return defaultApp;
+    }
+
+    // localStorage にデータを保存する関数
     function saveData() {
       try {
-        localStorage.setItem(SAVE_KEY, JSON.stringify(data)); // データ → 文字列にして保存
+        localStorage.setItem(SAVE_KEY, JSON.stringify(app));  // ボード全部をまとめて保存
       } catch (e) {
-        // 保存できない環境（プライベートブラウズ等）でもアプリは動かし続ける
+        // 保存できない環境でもアプリは動かし続ける
       }
+    }
+
+    // ===================================================
+    // ステップ6で追加：ボードの追加・切り替え・削除
+    // ===================================================
+
+    // ボードを切り替える
+    function switchBoard(index) {
+      app.current = index;
+      data = app.boards[index].lists;    // 表示するリストを入れ替える
+      render();
+    }
+
+    // ボードを追加する
+    function addBoard() {
+      const name = prompt("新しいボードの名前を入力してください", "");
+      if (name === null) return;         // キャンセルされた
+      if (name.trim() === "") return;    // 空っぽなら何もしない
+      app.boards.push({ name: name.trim(), lists: newLists() });
+      switchBoard(app.boards.length - 1);  // 作ったボードを開く
+    }
+
+    // いま開いているボードを削除する
+    function deleteBoard() {
+      if (app.boards.length <= 1) {
+        alert("ボードが1つしかないので削除できません");
+        return;
+      }
+      const board = app.boards[app.current];
+      if (!confirm("「" + board.name + "」を削除しますか？\n中のカードもすべて消えます。")) return;
+      app.boards.splice(app.current, 1);
+      switchBoard(Math.max(0, app.current - 1));  // 1つ前のボードを開く
+    }
+
+    // ボードのタブを画面に書き出す
+    function renderTabs() {
+      const tabs = document.getElementById("board-tabs");
+      tabs.innerHTML = "";
+
+      for (let i = 0; i < app.boards.length; i++) {
+        const tabEl = document.createElement("button");
+        tabEl.textContent = app.boards[i].name;
+        if (i === app.current) tabEl.className = "active";
+        tabEl.addEventListener("click", function () { switchBoard(i); });
+        tabs.appendChild(tabEl);
+      }
+
+      const addEl = document.createElement("button");
+      addEl.textContent = "＋ ボード追加";
+      addEl.addEventListener("click", addBoard);
+      tabs.appendChild(addEl);
+
+      const delEl = document.createElement("button");
+      delEl.className = "delete-board-btn";
+      delEl.textContent = "このボードを削除";
+      delEl.addEventListener("click", deleteBoard);
+      tabs.appendChild(delEl);
     }
 
     // ② データを画面（ホワイトボード）に書き出す関数
     function render() {
       saveData();                        // ステップ5で追加：書き直すたびに保存する
+      renderTabs();                      // ステップ6で追加：ボードのタブも書き直す
 
       const board = document.getElementById("board");
       board.innerHTML = "";              // いったん画面を空にする
