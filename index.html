@@ -8,7 +8,8 @@
   <style>
     body {
       font-family: sans-serif;
-      background: #0079bf;      /* 背景の青色 */
+      background: #0079bf;      /* 背景の青色（ステップ6+でボードごとの色に変わる） */
+      transition: background 0.3s;  /* 色がふわっと切り替わる */
       margin: 0;
       padding: 20px;
     }
@@ -89,7 +90,7 @@
     }
     #board-tabs button.active {
       background: white;        /* いま開いているボードは白 */
-      color: #0079bf;
+      color: #333;
       font-weight: bold;
     }
     #board-tabs .delete-board-btn {
@@ -189,6 +190,25 @@
     // ステップ6で追加：ボードの追加・切り替え・削除
     // ===================================================
 
+    // ボードごとの色（追加した順にこの色を使う）
+    const BOARD_COLORS = ["#0079bf", "#519839", "#d29034", "#b04632", "#89609e", "#cd5a91", "#00aecc", "#4bbf6b"];
+
+    // ボードの色を決める（色がまだ無いボードには番号に合わせて色をつける）
+    function boardColor(index) {
+      const board = app.boards[index];
+      if (!board.color) board.color = BOARD_COLORS[index % BOARD_COLORS.length];
+      return board.color;
+    }
+
+    // 色の候補のうち、まだ使っていない色を選ぶ（全部使っていたら順番に）
+    function nextColor() {
+      const used = app.boards.map(function (b) { return b.color; });
+      for (const c of BOARD_COLORS) {
+        if (!used.includes(c)) return c;
+      }
+      return BOARD_COLORS[app.boards.length % BOARD_COLORS.length];
+    }
+
     // ボードを切り替える
     function switchBoard(index) {
       app.current = index;
@@ -201,7 +221,7 @@
       const name = prompt("新しいボードの名前を入力してください", "");
       if (name === null) return;         // キャンセルされた
       if (name.trim() === "") return;    // 空っぽなら何もしない
-      app.boards.push({ name: name.trim(), lists: newLists() });
+      app.boards.push({ name: name.trim(), lists: newLists(), color: nextColor() });
       switchBoard(app.boards.length - 1);  // 作ったボードを開く
     }
 
@@ -222,9 +242,12 @@
       const tabs = document.getElementById("board-tabs");
       tabs.innerHTML = "";
 
+      document.body.style.background = boardColor(app.current);  // 背景をいまのボードの色にする
+
       for (let i = 0; i < app.boards.length; i++) {
         const tabEl = document.createElement("button");
         tabEl.textContent = app.boards[i].name;
+        tabEl.style.borderBottom = "4px solid " + boardColor(i);   // タブの下にそのボードの色の線
         if (i === app.current) tabEl.className = "active";
         tabEl.addEventListener("click", function () { switchBoard(i); });
         tabs.appendChild(tabEl);
