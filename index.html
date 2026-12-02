@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- ステップ7で追加：iPhone で画面の幅に合わせて表示する -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>タスクボード</title>
 
   <!-- ========== 見た目（CSS） ========== -->
@@ -59,7 +61,12 @@
       cursor: grab;             /* マウスを乗せると「つかめる手」の形 */
       user-select: none;        /* ドラッグ中に文字が選択されないようにする */
       -webkit-user-select: none;
-      touch-action: none;       /* iPhone：カードを触ったときに画面がスクロールしないようにする */
+      -webkit-touch-callout: none; /* ステップ7：長押ししてもiPhoneのメニューを出さない */
+    }
+    /* ステップ7で追加：iPhoneで長押しが決まったカード（持ち上がった感じ） */
+    .card.lifted {
+      transform: scale(1.04);
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
     }
     .card.dragging {
       opacity: 0.3;             /* つかんでいる元のカードは薄く */
@@ -115,6 +122,42 @@
       border-radius: 4px;
       padding: 6px 10px;
       cursor: pointer;
+    }
+    /* ===== ステップ7で追加：iPhone（幅600px以下）のときの見た目 ===== */
+    @media (max-width: 600px) {
+      body {
+        padding: 12px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 4px 0 12px;
+      }
+      #board {
+        flex-direction: column;   /* リストを縦に並べる */
+        align-items: stretch;
+      }
+      .list {
+        width: auto;              /* リストを画面の横幅いっぱいに */
+      }
+      .card {
+        padding: 12px;            /* 指で押しやすいように大きく */
+        font-size: 16px;
+      }
+      .delete-btn {
+        font-size: 22px;
+        padding: 0 4px 0 12px;    /* ×ボタンの押せる範囲を広げる */
+      }
+      .add-form input {
+        font-size: 16px;          /* 16px未満だと入力時にiPhoneが勝手に拡大する */
+        padding: 10px;
+      }
+      .add-form button {
+        font-size: 16px;
+        padding: 10px 14px;
+      }
+      #board-tabs button {
+        padding: 10px 14px;
+      }
     }
   </style>
 </head>
@@ -303,6 +346,7 @@
           cardEl.addEventListener("pointerdown", function (event) {
             if (event.target === deleteEl) return; // ×ボタンのときはつかまない
             if (event.button !== 0) return;        // 左クリック（または指）だけ
+            if (drag && drag.timer) clearTimeout(drag.timer);
             drag = {
               fromList: list,             // どのリストから
               fromIndex: i,               // 何番目のカードを
@@ -310,7 +354,18 @@
               startX: event.clientX,      // 押し始めた位置
               startY: event.clientY,
               ghost: null,                // 指についてくる「分身」（まだ無い）
+              // ステップ7で追加：指のときは「長押し」してからつかむ
+              isTouch: event.pointerType === "touch",
+              ready: event.pointerType !== "touch", // マウスならすぐつかめる
+              timer: null,
             };
+            if (drag.isTouch) {
+              const d = drag;
+              d.timer = setTimeout(function () {
+                d.ready = true;                     // 0.3秒押し続けたら「つかんだ」
+                d.cardEl.classList.add("lifted");
+              }, 300);
+            }
           });
           // ---- ここまで ----
 
@@ -375,6 +430,14 @@
     document.addEventListener("pointermove", function (event) {
       if (!drag) return;                 // 何もつかんでいなければ何もしない
 
+      // ステップ7で追加：指で長押しが終わる前に動いたら「スクロールしたい」と判断してやめる
+      if (!drag.ready) {
+        const mx = event.clientX - drag.startX;
+        const my = event.clientY - drag.startY;
+        if (Math.hypot(mx, my) > 10) cancelDrag();
+        return;
+      }
+
       if (!drag.ghost) {
         // 少し（5px）動くまでは「ドラッグ開始」にしない（ただのクリックと区別する）
         const dx = event.clientX - drag.startX;
@@ -399,6 +462,8 @@
     // (B) 指（マウス）を離したとき：置いた場所へデータを移す
     document.addEventListener("pointerup", function (event) {
       if (!drag) return;
+      clearTimeout(drag.timer);          // ステップ7：長押しの待ち時間を止める
+      drag.cardEl.classList.remove("lifted");
 
       if (drag.ghost) {
         drag.ghost.remove();             // 分身を消す
@@ -415,10 +480,24 @@
     // 電話の着信などでドラッグが中断されたとき
     document.addEventListener("pointercancel", function () {
       if (!drag) return;
+      const hadGhost = !!drag.ghost;
+      cancelDrag();
+      if (hadGhost) render();
+    });
+
+    // ステップ7で追加：ドラッグをやめる（画面は書き直さない）
+    function cancelDrag() {
+      clearTimeout(drag.timer);
+      drag.cardEl.classList.remove("lifted");
       if (drag.ghost) drag.ghost.remove();
       drag = null;
-      render();
-    });
+    }
+
+    // ステップ7で追加：カードをつかんでいる間だけ、iPhoneの画面スクロールを止める
+    // （passive: false にすると preventDefault でスクロールを止められる）
+    document.addEventListener("touchmove", function (event) {
+      if (drag && drag.ready) event.preventDefault();
+    }, { passive: false });
 
     // (C) 指（マウス）の位置から「どのリストの何番目に置くか」を調べる
     function findDropPlace(x, y) {
