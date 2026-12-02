@@ -102,14 +102,41 @@
   <!-- ========== 動き（JavaScript） ========== -->
   <script>
     // ① データ（メモ帳）
-    const data = [
+    // ステップ5で変更：保存したデータがあればそれを使い、無ければ最初のサンプルを使う
+    const SAVE_KEY = "taskboard-data";   // 保存場所につける名前（ラベル）
+
+    const defaultData = [
       { title: "未着手", cards: ["買い物に行く", "メールを返す"] },
       { title: "進行中", cards: ["企画書を書く"] },
       { title: "完了",   cards: ["部屋の掃除"] },
     ];
 
+    const data = loadData();
+
+    // ステップ5で追加：localStorage からデータを読み込む関数
+    function loadData() {
+      try {
+        const saved = localStorage.getItem(SAVE_KEY);  // 保存された文字列を取り出す
+        if (saved) return JSON.parse(saved);           // 文字列 → データに戻す
+      } catch (e) {
+        // 読み込めなかったとき（壊れていた・使えない設定など）はサンプルを使う
+      }
+      return defaultData;
+    }
+
+    // ステップ5で追加：localStorage にデータを保存する関数
+    function saveData() {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(data)); // データ → 文字列にして保存
+      } catch (e) {
+        // 保存できない環境（プライベートブラウズ等）でもアプリは動かし続ける
+      }
+    }
+
     // ② データを画面（ホワイトボード）に書き出す関数
     function render() {
+      saveData();                        // ステップ5で追加：書き直すたびに保存する
+
       const board = document.getElementById("board");
       board.innerHTML = "";              // いったん画面を空にする
 
