@@ -138,6 +138,32 @@
       padding: 6px 10px;
       cursor: pointer;
     }
+    /* 期限 */
+    .card-body {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      word-break: break-word;
+    }
+    .due-btn {
+      align-self: flex-start;
+      border: none;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 12px;
+      cursor: pointer;
+      background: #eef0f3;
+      color: #5e6c84;
+    }
+    .due-btn.empty { background: none; padding: 0; opacity: 0.6; }
+    .due-btn.soon { background: #f5d76e; color: #533f00; }    /* 今日・明日 */
+    .due-btn.overdue { background: #eb5a46; color: white; }   /* 期限切れ */
+    .due-btn.done { background: #61bd4f; color: white; }      /* 完了リスト */
+    .due-input { font-size: 14px; align-self: flex-start; }
+    .add-form { flex-wrap: wrap; }
+    .add-form input[type="text"] { flex: 1; min-width: 0; }
+    .add-form input[type="date"] { width: 100%; box-sizing: border-box; }
     /* ===== ステップ7で追加：iPhone（幅600px以下）のときの見た目 ===== */
     @media (max-width: 600px) {
       body {
@@ -158,6 +184,8 @@
         padding: 12px;            /* 指で押しやすいように大きく */
         font-size: 16px;
       }
+      .due-btn { font-size: 14px; padding: 4px 8px; }
+      .due-input { font-size: 16px; }
       .delete-btn {
         font-size: 22px;
         padding: 0 4px 0 12px;    /* ×ボタンの押せる範囲を広げる */
@@ -216,15 +244,16 @@
     const defaultApp = {
       boards: [
         { name: "マイボード", lists: [
-          { title: "未着手", cards: ["買い物に行く", "メールを返す"] },
-          { title: "進行中", cards: ["企画書を書く"] },
-          { title: "完了",   cards: ["部屋の掃除"] },
+          { title: "未着手", cards: [{ text: "買い物に行く", due: "" }, { text: "メールを返す", due: "" }] },
+          { title: "進行中", cards: [{ text: "企画書を書く", due: "" }] },
+          { title: "完了",   cards: [{ text: "部屋の掃除", due: "" }] },
         ] },
       ],
       current: 0,
     };
 
     const app = loadData();
+    normalizeApp(app);
     let data = app.boards[app.current].lists;  // いま開いているボードのリスト（これまでの data と同じ形）
 
     // localStorage からデータを読み込む関数
@@ -240,6 +269,38 @@
         // 読み込めなかったときはサンプルを使う
       }
       return defaultApp;
+    }
+
+    // 期限機能で追加：カードを { text, due } の形にそろえる
+    //   （以前はカードが文字だけだったので、古いデータもこの形に直す）
+    function normalizeApp(a) {
+      for (const b of a.boards) {
+        for (const l of b.lists) {
+          l.cards = l.cards.map(function (c) {
+            if (typeof c === "string") return { text: c, due: "" };
+            return { text: String(c.text), due: typeof c.due === "string" ? c.due : "" };
+          });
+        }
+      }
+    }
+
+    // 期限機能で追加：今日の日付を "2026-12-11" の形で返す
+    function todayStr(offsetDays) {
+      const d = new Date();
+      d.setDate(d.getDate() + (offsetDays || 0));
+      const pad = function (n) { return String(n).padStart(2, "0"); };
+      return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    }
+
+    // 期限機能で追加：期限の表示用の文字（例："📅 12/11（今日）"）
+    function dueLabel(due) {
+      const parts = due.split("-");
+      let label = "📅 " + Number(parts[1]) + "/" + Number(parts[2]);
+      if (parts[0] !== String(new Date().getFullYear())) label = "📅 " + parts[0] + "/" + Number(parts[1]) + "/" + Number(parts[2]);
+      if (due === todayStr(0)) label += "（今日）";
+      else if (due === todayStr(1)) label += "（明日）";
+      else if (due < todayStr(0)) label += "（期限切れ）";
+      return label;
     }
 
     // localStorage にデータを保存する関数
@@ -352,8 +413,41 @@
           const cardEl = document.createElement("div");
           cardEl.className = "card";
 
+          const card = list.cards[i];
+          const bodyEl = document.createElement("div");
+          bodyEl.className = "card-body";
+
           const textEl = document.createElement("span");
-          textEl.textContent = list.cards[i];
+          textEl.textContent = card.text;
+          bodyEl.appendChild(textEl);
+
+          // ---- 期限機能で追加：期限ボタン（押すと日付を選べる） ----
+          const dueEl = document.createElement("button");
+          dueEl.className = "due-btn";
+          if (card.due) {
+            dueEl.textContent = dueLabel(card.due);
+            if (list.title === "完了") dueEl.classList.add("done");
+            else if (card.due < todayStr(0)) dueEl.classList.add("overdue");
+            else if (card.due <= todayStr(1)) dueEl.classList.add("soon");
+          } else {
+            dueEl.textContent = "📅 期限なし";
+            dueEl.classList.add("empty");
+          }
+          dueEl.addEventListener("click", function () {
+            const inputEl = document.createElement("input");
+            inputEl.type = "date";
+            inputEl.className = "due-input";
+            inputEl.value = card.due;
+            inputEl.addEventListener("change", function () {
+              card.due = inputEl.value;      // 空にすると「期限なし」に戻る
+            });
+            inputEl.addEventListener("blur", function () { render(); });
+            bodyEl.replaceChild(inputEl, dueEl);
+            inputEl.focus();
+            try { inputEl.showPicker(); } catch (e) { /* 使えないブラウザでは入力欄だけ出す */ }
+          });
+          bodyEl.appendChild(dueEl);
+          // ---- ここまで ----
 
           // ---- ステップ3で追加：削除ボタン「×」 ----
           const deleteEl = document.createElement("button");
@@ -367,6 +461,7 @@
           // ---- ステップ4で追加：カードを押したら「つかむ準備」をする ----
           cardEl.addEventListener("pointerdown", function (event) {
             if (event.target === deleteEl) return; // ×ボタンのときはつかまない
+            if (event.target.closest(".due-btn, .due-input")) return; // 期限ボタン・日付欄もつかまない
             if (event.button !== 0) return;        // 左クリック（または指）だけ
             if (drag && drag.timer) clearTimeout(drag.timer);
             drag = {
@@ -391,7 +486,7 @@
           });
           // ---- ここまで ----
 
-          cardEl.appendChild(textEl);
+          cardEl.appendChild(bodyEl);
           cardEl.appendChild(deleteEl);
           listEl.appendChild(cardEl);
         }
@@ -401,25 +496,32 @@
         formEl.className = "add-form";
 
         const inputEl = document.createElement("input");
+        inputEl.type = "text";
         inputEl.placeholder = "新しいカード";
+
+        // 期限機能で追加：期限（なくてもよい）
+        const dateEl = document.createElement("input");
+        dateEl.type = "date";
+        dateEl.title = "期限（なくてもよい）";
 
         const buttonEl = document.createElement("button");
         buttonEl.textContent = "追加";
 
         // ボタンが押されたら addCard を実行する
         buttonEl.addEventListener("click", function () {
-          addCard(list, inputEl.value);
+          addCard(list, inputEl.value, dateEl.value);
         });
 
         // 入力欄で Enter キーを押したときも追加する
         inputEl.addEventListener("keydown", function (event) {
           if (event.key === "Enter" && !event.isComposing) {
-            addCard(list, inputEl.value);
+            addCard(list, inputEl.value, dateEl.value);
           }
         });
 
         formEl.appendChild(inputEl);
         formEl.appendChild(buttonEl);
+        formEl.appendChild(dateEl);
         listEl.appendChild(formEl);
         // ---- ここまで ----
 
@@ -428,11 +530,11 @@
     }
 
     // ステップ2で追加：カードを追加する関数
-    function addCard(list, text) {
+    function addCard(list, text, due) {
       text = text.trim();                // 前後の空白を取りのぞく
       if (text === "") return;           // 空っぽなら何もしない
 
-      list.cards.push(text);             // ① データ（メモ帳）に追加
+      list.cards.push({ text: text, due: due || "" });  // ① データ（メモ帳）に追加（期限つき）
       render();                          // ② 画面（ホワイトボード）を書き直す
     }
 
@@ -577,7 +679,9 @@
         return b && typeof b.name === "string" && Array.isArray(b.lists) &&
           b.lists.every(function (l) {
             return l && typeof l.title === "string" && Array.isArray(l.cards) &&
-              l.cards.every(function (c) { return typeof c === "string"; });
+              l.cards.every(function (c) {
+                return typeof c === "string" || (c && typeof c.text === "string");  // 古い形（文字だけ）も OK
+              });
           });
       });
     }
@@ -598,6 +702,7 @@
           return;
         }
         if (!confirm("今のデータを、読み込んだデータで置き換えますか？\n（今のボードとカードはすべて消えます）")) return;
+        normalizeApp(obj);
         app.boards = obj.boards;
         const cur = Number(obj.current);
         switchBoard(cur >= 0 && cur < obj.boards.length ? cur : 0);
