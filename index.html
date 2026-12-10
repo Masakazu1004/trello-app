@@ -104,6 +104,21 @@
       margin-left: auto;        /* 削除ボタンだけ右端に寄せる */
       background: #eb5a46;
     }
+    /* データの書き出し・読み込みボタン */
+    #backup-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    #backup-bar button {
+      border: none;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      background: rgba(0,0,0,0.25);
+      color: white;
+    }
     /* ステップ2で追加：カード追加用の入力欄とボタン */
     .add-form {
       display: flex;            /* 入力欄とボタンを横に並べる */
@@ -164,6 +179,13 @@
 <body>
 
   <h1>タスクボード</h1>
+
+  <!-- データの書き出し・読み込み（バックアップ） -->
+  <div id="backup-bar">
+    <button id="export-btn">データを書き出す</button>
+    <button id="import-btn">データを読み込む</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
+  </div>
 
   <!-- ステップ6で追加：ボードの切り替えタブ（中身はJavaScriptで入れる） -->
   <div id="board-tabs"></div>
@@ -527,6 +549,72 @@
       toList.cards.splice(toIndex, 0, text);        // ② 新しい場所に差し込む
       render();                                     // ③ 画面を書き直す
     }
+
+    // ===================================================
+    // データの書き出し・読み込み（バックアップ）
+    // ===================================================
+
+    // 全ボードを JSON ファイルとしてダウンロードする
+    function exportData() {
+      const d = new Date();
+      const pad = function (n) { return String(n).padStart(2, "0"); };
+      const fileName = "taskboard-" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + ".json";
+      const blob = new Blob([JSON.stringify(app, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // 読み込んだデータが正しい形か確かめる
+    function isValidApp(obj) {
+      if (!obj || !Array.isArray(obj.boards) || obj.boards.length === 0) return false;
+      return obj.boards.every(function (b) {
+        return b && typeof b.name === "string" && Array.isArray(b.lists) &&
+          b.lists.every(function (l) {
+            return l && typeof l.title === "string" && Array.isArray(l.cards) &&
+              l.cards.every(function (c) { return typeof c === "string"; });
+          });
+      });
+    }
+
+    // 選ばれたファイルを読み込み、今のデータと置き換える
+    function importData(file) {
+      const reader = new FileReader();
+      reader.onload = function () {
+        let obj;
+        try {
+          obj = JSON.parse(reader.result);
+        } catch (e) {
+          alert("ファイルを読み込めませんでした（JSON の形式ではありません）");
+          return;
+        }
+        if (!isValidApp(obj)) {
+          alert("タスクボードのデータではないため、読み込めませんでした");
+          return;
+        }
+        if (!confirm("今のデータを、読み込んだデータで置き換えますか？\n（今のボードとカードはすべて消えます）")) return;
+        app.boards = obj.boards;
+        const cur = Number(obj.current);
+        switchBoard(cur >= 0 && cur < obj.boards.length ? cur : 0);
+        alert("読み込みました");
+      };
+      reader.readAsText(file);
+    }
+
+    document.getElementById("export-btn").addEventListener("click", exportData);
+    document.getElementById("import-btn").addEventListener("click", function () {
+      document.getElementById("import-file").click();
+    });
+    document.getElementById("import-file").addEventListener("change", function (event) {
+      const file = event.target.files[0];
+      if (file) importData(file);
+      event.target.value = "";   // 同じファイルをもう一度選べるようにする
+    });
 
     // ③ 最初に1回、画面に表示する
     render();
